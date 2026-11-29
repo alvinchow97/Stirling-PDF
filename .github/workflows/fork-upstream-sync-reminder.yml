@@ -59,7 +59,7 @@ jobs:
           1. Open https://github.com/$FORK and click **Sync fork → Update branch**.
           2. Bring the update into each feature branch, for example \`git fetch origin && git merge origin/main\`.
 
-          See the [incoming changes](https://github.com/$FORK/compare/main...$UPSTREAM:main) and the [release notes](https://github.com/$UPSTREAM/releases/latest).
+          See the [incoming changes](https://github.com/$FORK/compare/main...${UPSTREAM%%/*}:main) and the [release notes](https://github.com/$UPSTREAM/releases/latest).
 
           This issue is updated daily and closes on its own once \`main\` is synced.
           EOF
