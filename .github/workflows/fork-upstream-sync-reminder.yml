@@ -1,0 +1,76 @@
+name: Fork upstream sync reminder
+
+# Keeps one open issue on a fork while its main is behind Stirling-Tools/Stirling-PDF,
+# and closes it once the fork is synced. Never runs on the official repository.
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-upstream-sync-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    if: ${{ github.repository != 'Stirling-Tools/Stirling-PDF' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      UPSTREAM: Stirling-Tools/Stirling-PDF
+      FORK: ${{ github.repository }}
+      FORK_OWNER: ${{ github.repository_owner }}
+      LABEL: upstream-sync
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Open, update or close the reminder issue
+        run: |
+          set -euo pipefail
+
+          # ahead_by on upstream's compare = upstream main commits the fork's main lacks.
+          behind=$(gh api "repos/$UPSTREAM/compare/$FORK_OWNER:main...main" --jq '.ahead_by')
+          latest=$(gh api "repos/$UPSTREAM/releases/latest" --jq '.tag_name' || echo "unknown")
+          existing=$(gh issue list --repo "$FORK" --label "$LABEL" --state open \
+            --json number --jq '.[0].number // empty')
+
+          if [ "$behind" -eq 0 ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --repo "$FORK" \
+                --comment "The fork's main now matches $UPSTREAM main."
+            fi
+            echo "Fork is up to date."
+            exit 0
+          fi
+
+          body=$(cat <<EOF
+          This fork's \`main\` is **$behind commit(s) behind** [$UPSTREAM](https://github.com/$UPSTREAM). The latest official release is **$latest**.
+
+          To pull the official code in:
+          1. Open https://github.com/$FORK and click **Sync fork → Update branch**.
+          2. Bring the update into each feature branch, for example \`git fetch origin && git merge origin/main\`.
+
+          See the [incoming changes](https://github.com/$FORK/compare/main...$UPSTREAM:main) and the [release notes](https://github.com/$UPSTREAM/releases/latest).
+
+          This issue is updated daily and closes on its own once \`main\` is synced.
+          EOF
+          )
+
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --repo "$FORK" \
+              --title "Fork is $behind commit(s) behind official Stirling-PDF" --body "$body"
+          else
+            gh label create "$LABEL" --repo "$FORK" --color FBCA04 \
+              --description "Fork main is behind the official repository" 2>/dev/null || true
+            gh issue create --repo "$FORK" --label "$LABEL" \
+              --title "Fork is $behind commit(s) behind official Stirling-PDF" --body "$body"
+          fi
